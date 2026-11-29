@@ -4,7 +4,7 @@ import re
 COLUMNS = [
     "operator", "site_name", "site_type", "voltage_raw", "voltage_kv", "lat", "lon",
     "firm_capacity_mw", "max_demand_mw", "accepted_demand_mw", "demand_headroom_mw",
-    "rag", "upstream_constraint", "source_url", "licence", "source_modified", "retrieved_at",
+    "rag", "upstream_constraint", "headroom_net_of_accepted", "source_url", "licence", "source_modified", "retrieved_at",
 ]
 
 _RAG = {"g": "Green", "green": "Green", "a": "Amber", "amber": "Amber", "r": "Red", "red": "Red"}

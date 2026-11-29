@@ -9,7 +9,7 @@ from gridaudit.sources import CONNECTORS, to_rows
 TODAY = pd.Timestamp("2026-11-29", tz="UTC")
 CLEAN = dict(operator="Test", site_name="S", lat=54.0, lon=-1.5, voltage_raw="33", voltage_kv=33.0,
              firm_capacity_mw=100.0, max_demand_mw=60.0, accepted_demand_mw=10.0,
-             demand_headroom_mw=30.0, rag="Green", source_modified="2026-07-27T00:00:00+00:00")
+             demand_headroom_mw=30.0, rag="Green", headroom_net_of_accepted=True, source_modified="2026-07-27T00:00:00+00:00")
 
 
 def check(**changes):
@@ -33,6 +33,7 @@ def test_clean_row_has_no_flags():
     ({"demand_headroom_mw": 0.0, "upstream_constraint": "GSP Constraint"}, "headroom_zeroed_upstream"),
     ({"upstream_constraint": "GSP Constraint"}, "upstream_constraint"),
     ({"demand_headroom_mw": 0.0, "max_demand_mw": 95.0, "rag": "Red"}, "headroom_floored"),
+    ({"headroom_net_of_accepted": False, "demand_headroom_mw": 5.0, "accepted_demand_mw": 35.0, "max_demand_mw": 60.0}, "accepted_exceeds_headroom"),
     ({"voltage_raw": "unknown", "voltage_kv": None}, "voltage_unparsed"),
     ({"source_modified": "2024-01-01T00:00:00+00:00"}, "stale_source"),
     ({"source_modified": None}, "stale_source"),
@@ -69,6 +70,23 @@ def test_northern_powergrid_mapping():
     raw = [{"psp_name": "A", "typetable": "Primary", "pvoltage": 11.0, "firm_cap": 23, "maxdemand": 8,
             "demtot": 1, "demhr": 14, "worst_case_constraint_dem_colour": "Green", "updemconst": "NO",
             "substation_location": {"lat": 53.8, "lon": -1.6}}]
-    row = to_rows(CONNECTORS[0], raw, {"modified": "2026-07-27"}, "now")[0]
+    row = to_rows(CONNECTORS[0], raw, {"modified": "2026-07-27", "url": "u"}, "now")[0]
     assert list(row) == COLUMNS
     assert row["upstream_constraint"] is None and row["rag"] == "Green" and row["demand_headroom_mw"] == 14
+
+
+def test_gross_method_does_not_deduct_accepted_demand():
+    assert not check(headroom_net_of_accepted=False, demand_headroom_mw=40.0).flag_headroom_identity
+
+
+def test_nged_ltds_mapping():
+    raw = [{"name": "B", "type": "BSP", "voltages": "132-33", "demandFirmCapacity": 90, "demandMaximum": 66,
+            "loadConnectionOffersAcceptedCapacity": 15, "demandAvailableCapacity": 24,
+            "demandConstraint": "green", "latitude": 52.9, "longitude": -1.1}]
+    row = to_rows(CONNECTORS[1], raw, {"url": "u"}, "now")[0]
+    assert row["operator"] == "NGED" and row["rag"] == "Green" and row["voltage_kv"] == 132
+    assert row["headroom_net_of_accepted"] is False and row["lat"] == 52.9
+
+
+def test_mixed_date_formats_parse():
+    assert not check(source_modified="2026-07-27T18:34:29.977908").flag_stale_source

@@ -10,8 +10,10 @@ GB = {"lat": (49.8, 61.0), "lon": (-8.7, 2.0)}
 
 
 def _expected(d):
-    """Headroom implied by firm capacity - maximum demand - accepted demand."""
-    return d.firm_capacity_mw - d.max_demand_mw - d.accepted_demand_mw.fillna(0)
+    """Headroom implied by the operator's method: firm capacity - maximum demand,
+    minus accepted demand where the operator's headroom is net of accepted connections."""
+    net = d.headroom_net_of_accepted.fillna(False).astype(bool)
+    return d.firm_capacity_mw - d.max_demand_mw - d.accepted_demand_mw.fillna(0).where(net, 0)
 
 
 def _zeroed(d):
@@ -23,7 +25,7 @@ def _floored(d):
 
 
 def _stale(d, today):
-    modified = pd.to_datetime(d.source_modified, utc=True, errors="coerce")
+    modified = pd.to_datetime(d.source_modified, utc=True, errors="coerce", format="ISO8601")
     return modified.isna() | ((today - modified).dt.days > STALE_DAYS)
 
 
@@ -37,12 +39,14 @@ CHECKS = {
                                  lambda d, t: _zeroed(d)),
     "headroom_floored": ("Published headroom is 0 although demand plus accepted connections already exceed firm capacity",
                          lambda d, t: _floored(d)),
-    "headroom_identity": ("Headroom differs from firm capacity - max demand - accepted demand by more than 1 MW (other cases)",
+    "headroom_identity": ("Headroom differs by more than 1 MW from the figure implied by the operator's method (other cases)",
                           lambda d, t: ((d.demand_headroom_mw - _expected(d)).abs() > TOLERANCE_MW) & ~_zeroed(d) & ~_floored(d)),
     "negative_headroom": ("Published headroom is below zero",
                           lambda d, t: d.demand_headroom_mw < 0),
     "rag_red_with_headroom": ("Rated Red but shows more than 20 MW of headroom",
                               lambda d, t: (d.rag == "Red") & (d.demand_headroom_mw > RED_HEADROOM_MW)),
+    "accepted_exceeds_headroom": ("Accepted demand connections exceed headroom that does not deduct them",
+                                  lambda d, t: (d.headroom_net_of_accepted == False) & (d.accepted_demand_mw > d.demand_headroom_mw)),
     "rag_green_without_headroom": ("Rated Green but shows zero or negative headroom",
                                    lambda d, t: (d.rag == "Green") & (d.demand_headroom_mw <= 0)),
     "upstream_constraint": ("Local rating may hide a constraint further up the network",
@@ -59,6 +63,9 @@ DESCRIPTIONS = {name: desc for name, (desc, _) in CHECKS.items()}
 def run_checks(df, today=None):
     """Return a copy of df with a boolean `flag_<check>` column per check and a `flag_count`."""
     today = today or datetime.now(timezone.utc)
+    numeric = ["lat", "lon", "voltage_kv", "firm_capacity_mw", "max_demand_mw",
+               "accepted_demand_mw", "demand_headroom_mw"]
+    df = df.astype({c: float for c in numeric})
     out = df.copy()
     for name, (_, test) in CHECKS.items():
         out[f"flag_{name}"] = test(df, today).fillna(False).astype(bool)

@@ -1,7 +1,11 @@
 """Connectors: download each operator's published data and map it to the common schema.
 
-Each connector is a dict describing one Opendatasoft dataset and how its fields map
-to the schema. Connectors with a `key_env` run only when that API key is set.
+Each connector declares where its data lives and how its fields map to the schema.
+Field paths may be nested with dots (e.g. "substation_location.lat"). Connectors with
+a `key_env` run only when that API key is set.
+
+`headroom_net_of_accepted` records each operator's method: whether published headroom
+already deducts demand connections that have been accepted but not yet built.
 """
 import os
 from datetime import datetime, timezone
@@ -12,72 +16,106 @@ from .schema import COLUMNS, parse_constraint, parse_rag, parse_voltage, to_floa
 
 TIMEOUT = 120
 HEADERS = {"User-Agent": "uk-grid-headroom-audit/0.1 (open-data research)"}
+NUMERIC = ("firm_capacity_mw", "max_demand_mw", "accepted_demand_mw", "demand_headroom_mw")
+
+# Fields shared by operators that publish the ENA "LTDS capacity heatmap" format.
+LTDS_FIELDS = {"site_name": "name", "site_type": "type", "voltage_raw": "voltages",
+               "firm_capacity_mw": "demandFirmCapacity", "max_demand_mw": "demandMaximum",
+               "accepted_demand_mw": "loadConnectionOffersAcceptedCapacity",
+               "demand_headroom_mw": "demandAvailableCapacity", "rag": "demandConstraint",
+               "upstream_constraint": None, "lat": "latitude", "lon": "longitude"}
+
+NGED_DATA = "https://connecteddata.nationalgrid.co.uk/dataset/efc70e7d-0d10-442d-b05b-8c715ca63980/resource"
 
 CONNECTORS = [
     {
         "operator": "Northern Powergrid",
-        "host": "northernpowergrid.opendatasoft.com",
-        "dataset": "heatmapdatatable",
-        "key_env": None,
+        "portal": "ods", "host": "northernpowergrid.opendatasoft.com", "dataset": "heatmapdatatable",
+        "headroom_net_of_accepted": True,
         "fields": {"site_name": "psp_name", "site_type": "typetable", "voltage_raw": "pvoltage",
                    "firm_capacity_mw": "firm_cap", "max_demand_mw": "maxdemand",
                    "accepted_demand_mw": "demtot", "demand_headroom_mw": "demhr",
                    "rag": "worst_case_constraint_dem_colour", "upstream_constraint": "updemconst",
-                   "location": "substation_location"},
+                   "lat": "substation_location.lat", "lon": "substation_location.lon"},
+    },
+    {
+        "operator": "NGED",
+        "portal": "ckan", "host": "connecteddata.nationalgrid.co.uk", "dataset": "ltds-capacity-heatmap",
+        "urls": [f"{NGED_DATA}/{r}" for r in (
+            "3d68b4be-162a-422a-8b97-ddec0c719dd2/download/east-midlands.json",
+            "731fd088-5449-4809-84f5-d84790019218/download/west-midlands.json",
+            "c9014c1e-de99-4fbd-96a1-5eac25501ea9/download/south-wales.json",
+            "f48d8bbf-9780-4f8a-9d78-fcb0cb75e6ee/download/south-west.json")],
+        "headroom_net_of_accepted": False,  # best fit; many sites match neither method
+        "fields": LTDS_FIELDS,
     },
     {
         "operator": "UK Power Networks",
-        "host": "ukpowernetworks.opendatasoft.com",
-        "dataset": "ukpn-capacity-heatmap",
-        "key_env": "UKPN_API_KEY",
-        "fields": {"site_name": "name", "site_type": "type", "voltage_raw": "voltages",
-                   "firm_capacity_mw": "demandfirmcapacity", "max_demand_mw": "demandmaximum",
-                   "accepted_demand_mw": "loadconnectionoffersacceptedcapacity",
-                   "demand_headroom_mw": "demandavailablecapacity", "rag": "demandconstraint",
-                   "upstream_constraint": "demandconstraintlimitingfactor", "location": "geo_point_2d"},
+        "portal": "ods", "host": "ukpowernetworks.opendatasoft.com", "dataset": "ukpn-capacity-heatmap",
+        "key_env": "UKPN_API_KEY", "headroom_net_of_accepted": None,  # not yet verified
+        "fields": {k: (v.lower() if v else v) for k, v in LTDS_FIELDS.items()},
     },
 ]
 
 NOT_IMPLEMENTED = {
-    "NGED": "not yet implemented (data requires a registered account)",
+    "Electricity North West": "not yet implemented (records need a free API key)",
+    "SP Energy Networks": "not yet implemented (records need a free API key)",
     "SSEN": "not yet implemented (data API did not respond reliably)",
 }
 
 
+def _get(record, path):
+    """Return a value from a record by dotted path, or None if any part is missing."""
+    for part in (path or "").split(".") if path else []:
+        record = record.get(part) if isinstance(record, dict) else None
+    return record if path else None
+
+
 def to_rows(connector, records, meta, retrieved_at):
     """Map raw records from one connector to rows in the common schema."""
-    f = connector["fields"]
-    rows = []
+    f, rows = connector["fields"], []
     for r in records:
-        loc = r.get(f["location"]) or {}
         row = {
             "operator": connector["operator"],
-            "site_name": r.get(f["site_name"]),
-            "site_type": r.get(f["site_type"]),
-            "voltage_raw": r.get(f["voltage_raw"]),
-            "voltage_kv": parse_voltage(r.get(f["voltage_raw"])),
-            "lat": to_float(loc.get("lat")),
-            "lon": to_float(loc.get("lon")),
-            "rag": parse_rag(r.get(f["rag"])),
-            "upstream_constraint": parse_constraint(r.get(f["upstream_constraint"])),
-            "source_url": f"https://{connector['host']}/explore/dataset/{connector['dataset']}/",
+            "site_name": _get(r, f["site_name"]),
+            "site_type": _get(r, f["site_type"]),
+            "voltage_raw": _get(r, f["voltage_raw"]),
+            "voltage_kv": parse_voltage(_get(r, f["voltage_raw"])),
+            "lat": to_float(_get(r, f["lat"])),
+            "lon": to_float(_get(r, f["lon"])),
+            "rag": parse_rag(_get(r, f["rag"])),
+            "upstream_constraint": parse_constraint(_get(r, f["upstream_constraint"])),
+            "headroom_net_of_accepted": connector.get("headroom_net_of_accepted"),
+            "source_url": meta["url"],
             "licence": meta.get("license"),
             "source_modified": meta.get("modified"),
             "retrieved_at": retrieved_at,
+            **{col: to_float(_get(r, f[col])) for col in NUMERIC},
         }
-        for col in ("firm_capacity_mw", "max_demand_mw", "accepted_demand_mw", "demand_headroom_mw"):
-            row[col] = to_float(r.get(f[col]))
         rows.append({c: row[c] for c in COLUMNS})
     return rows
 
 
+def _download(connector, api_key):
+    """Return (records, metadata) for one connector from its portal."""
+    get = lambda url, **p: requests.get(url, params={**p, **({"apikey": api_key} if api_key else {})},
+                                        headers=HEADERS, timeout=TIMEOUT)
+    host, dataset = connector["host"], connector["dataset"]
+    if connector["portal"] == "ods":
+        base = f"https://{host}/api/explore/v2.1/catalog/datasets/{dataset}"
+        meta = get(base).json().get("metas", {}).get("default", {})
+        return get(f"{base}/exports/json").json(), {
+            "license": meta.get("license"), "modified": meta.get("modified"),
+            "url": f"https://{host}/explore/dataset/{dataset}/"}
+    pkg = get(f"https://{host}/api/3/action/package_show", id=dataset).json()["result"]
+    records = [r for url in connector["urls"] for r in get(url).json()]
+    return records, {"license": pkg.get("license_title"), "modified": pkg.get("metadata_modified"),
+                     "url": f"https://{host}/dataset/{dataset}"}
+
+
 def fetch(connector, api_key=None):
-    """Download one connector's dataset and its metadata; return schema rows."""
-    base = f"https://{connector['host']}/api/explore/v2.1/catalog/datasets/{connector['dataset']}"
-    params = {"apikey": api_key} if api_key else {}
-    get = lambda url: requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
-    records = get(f"{base}/exports/json").json()
-    meta = get(base).json().get("metas", {}).get("default", {})
+    """Download one connector's dataset and return rows in the common schema."""
+    records, meta = _download(connector, api_key)
     retrieved_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return to_rows(connector, records, meta, retrieved_at)
 
@@ -86,14 +124,15 @@ def fetch_all():
     """Run every available connector. Return (rows, status) without failing on one source."""
     rows, status = [], {}
     for c in CONNECTORS:
-        key = os.environ.get(c["key_env"]) if c["key_env"] else None
-        if c["key_env"] and not key:
-            status[c["operator"]] = f"skipped (set {c['key_env']}; free registration)"
+        key_env = c.get("key_env")
+        key = os.environ.get(key_env) if key_env else None
+        if key_env and not key:
+            status[c["operator"]] = f"skipped (set {key_env}; free registration)"
             continue
         try:
             got = fetch(c, key)
             rows += got
             status[c["operator"]] = f"ok ({len(got)} rows)"
-        except (requests.RequestException, ValueError) as exc:
+        except (requests.RequestException, ValueError, KeyError) as exc:
             status[c["operator"]] = f"failed: {exc}"
     return rows, {**status, **NOT_IMPLEMENTED}

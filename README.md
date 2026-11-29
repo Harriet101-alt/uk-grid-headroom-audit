@@ -26,35 +26,43 @@ visible and testable instead of hiding them.
 4. **Publish** a CSV and GeoJSON (`data/processed/`), a markdown report and a static map
    (`docs/`).
 
-## Findings so far (Northern Powergrid, data published July 2026)
+## Findings so far
 
-For 670 substations:
+1,852 substations from two operators: Northern Powergrid (North East and Yorkshire, July 2026
+release) and NGED, National Grid Electricity Distribution (East and West Midlands, South West
+and South Wales, July 2026 release).
 
-- **Headroom combines local and upstream limits, but the colour rating does not.** At 221
-  substations, published headroom is 0 MW even though firm capacity minus maximum demand and
-  accepted connections leaves local capacity, because a constraint is recorded further up the
-  network (at the grid supply point or on the transmission network). Of the 118 substations
-  rated **Green with zero headroom**, 116 have an upstream constraint recorded. A user reading only the
-  colour would overestimate available capacity.
-- **Over-committed sites are published as zero, not negative.** At 18 substations, maximum
-  demand plus accepted connections already exceeds firm capacity, but published headroom is
-  0 MW, so the size of the shortfall is not visible.
-- **24 substations are rated Red while showing more than 20 MW of headroom**, which suggests
-  the rating reflects constraints other than demand headroom.
-- **For most other sites the published figure can be reproduced** as firm capacity − maximum
-  demand − accepted demand, which confirms that this operator's headroom is net of accepted
-  connections. 13 remaining sites differ by more than 1 MW for unexplained reasons.
+- **The same field means different things for different operators.** Northern Powergrid's
+  headroom equals firm capacity − maximum demand − accepted connections, so it already
+  deducts demand that has been accepted but not yet built. NGED's does not deduct accepted
+  connections, and at 60 NGED substations accepted demand already exceeds the published
+  headroom. Comparing the two operators' figures directly would mislead.
+- **NGED's headroom often cannot be reproduced from its own published fields.** At 684 of
+  1,182 NGED substations (58%), the published figure differs by more than 1 MW from firm
+  capacity − maximum demand, with or without accepted connections, so the method behind it
+  is not documented in the data.
+- **Northern Powergrid's headroom combines local and upstream limits, but its colour rating
+  does not.** At 221 substations, published headroom is 0 MW although local capacity remains,
+  because a constraint is recorded further up the network; 107 of these are still rated
+  Green. Of the 118 substations rated Green with zero headroom, 116 have an upstream
+  constraint recorded.
+- **Over-committed sites are published as zero, not negative** (41 substations), hiding the
+  size of the shortfall.
+- **63 substations are rated Red while showing more than 20 MW of headroom** (39 NGED, 24
+  Northern Powergrid), suggesting the ratings reflect other constraints.
 
 These are flags for review, not claims that the source is wrong.
 
 ## Sources
 
-| Operator | Dataset | Access | Status |
-|---|---|---|---|
-| Northern Powergrid | [Heat Map Data - Table](https://northernpowergrid.opendatasoft.com/explore/dataset/heatmapdatatable/) | Open | Implemented |
-| UK Power Networks | [LTDS Capacity Heatmap](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-capacity-heatmap/) (CC BY 4.0) | Free API key | Implemented; runs when `UKPN_API_KEY` is set |
-| National Grid Electricity Distribution | Network Capacity Map (Connected Data portal) | Registered account | Planned |
-| SSEN Distribution | Data portal | API unreliable when tested | Planned |
+| Operator | Region | Dataset | Access | Status |
+|---|---|---|---|---|
+| Northern Powergrid | North East, Yorkshire | [Heat Map Data - Table](https://northernpowergrid.opendatasoft.com/explore/dataset/heatmapdatatable/) | Open | Implemented |
+| NGED (National Grid Electricity Distribution) | East and West Midlands, South West, South Wales | [LTDS Capacity Heatmap](https://connecteddata.nationalgrid.co.uk/dataset/ltds-capacity-heatmap) | Open | Implemented |
+| UK Power Networks | London, South East, East | [LTDS Capacity Heatmap](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-capacity-heatmap/) | Free API key | Implemented; runs when `UKPN_API_KEY` is set |
+| Electricity North West | North West | Primary, BSP and GSP heat maps | Free API key | Planned |
+| SP Energy Networks | Merseyside, Cheshire, North Wales | Distribution capacity heat map | Free API key | Planned |
+| SSEN Distribution | Southern England | Data portal | API unreliable when tested | Planned |
 
 Access differs by operator, which is itself a barrier to building a GB-wide view.
 
@@ -77,7 +85,8 @@ Optional: `export UKPN_API_KEY=...` to include UK Power Networks.
 | `missing_location` | No coordinates, or coordinates outside Great Britain |
 | `headroom_zeroed_upstream` | Headroom published as 0 although local capacity remains, with an upstream constraint recorded |
 | `headroom_floored` | Headroom published as 0 although demand plus accepted connections exceed firm capacity |
-| `headroom_identity` | Headroom differs from firm − max demand − accepted demand by more than 1 MW (other cases) |
+| `headroom_identity` | Headroom differs by more than 1 MW from the figure implied by the operator's method (other cases) |
+| `accepted_exceeds_headroom` | Accepted demand connections exceed headroom that does not deduct them |
 | `negative_headroom` | Published headroom below zero |
 | `rag_red_with_headroom` | Rated Red with more than 20 MW of headroom |
 | `rag_green_without_headroom` | Rated Green with zero or negative headroom |
@@ -96,7 +105,8 @@ Optional: `export UKPN_API_KEY=...` to include UK Power Networks.
 
 ## Roadmap
 
-- NGED and SSEN connectors; side-by-side method comparison across operators.
+- Electricity North West, SP Energy Networks and SSEN connectors, for full coverage of England.
+- Side-by-side documentation of each operator's headroom method.
 - Compare each new release with the previous one and report changes.
 - Join to connection-queue registers.
 
@@ -108,5 +118,6 @@ checked against the source records.
 ## Licence and attribution
 
 Code: MIT. Data in `data/processed/` and `docs/` is derived from Northern Powergrid open data
-(Northern Powergrid Open Data Licence v1.0); contains Northern Powergrid data. Map tiles ©
+(Northern Powergrid Open Data Licence v1.0) and NGED open data (WPD Open Data Licence);
+contains Northern Powergrid and National Grid Electricity Distribution data. Map tiles ©
 OpenStreetMap contributors.
