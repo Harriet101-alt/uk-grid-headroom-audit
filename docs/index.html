@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UK Grid Headroom Audit</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --ink:#111; --muted:#555; --bg:#fff; --line:#ddd; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); display:flex; flex-direction:column; height:100vh; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 0 4px; }
+  header p { margin:0; color:var(--muted); }
+  .bar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  select { font:inherit; padding:4px 6px; max-width:100%; }
+  #map { flex:1; min-height:300px; }
+  .legend span { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 10px; vertical-align:middle; }
+  a { color:#0645ad; }
+</style>
+</head>
+<body>
+<header>
+  <h1>UK Grid Headroom Audit</h1>
+  <p>Published demand-headroom data for distribution substations, with automated data-quality flags. Flags mark values to review, not errors. <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit">Method and code</a> · <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit/blob/main/docs/report.md">Report</a></p>
+  <div class="bar">
+    <label>Show <select id="filter"><option value="">All substations</option></select></label>
+    <span id="count"></span>
+    <span class="legend"><span style="background:#2b8a3e"></span>No flags<span style="background:#e8a400"></span>1 flag<span style="background:#c92a2a"></span>2+ flags</span>
+  </div>
+</header>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="checks.js"></script>
+<script src="data.js"></script>
+<script>
+const map = L.map('map').setView([54.3, -1.5], 7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'}).addTo(map);
+const sel = document.getElementById('filter');
+for (const [k, v] of Object.entries(window.CHECKS)) {
+  const o = document.createElement('option'); o.value = k; o.textContent = v; sel.appendChild(o);
+}
+const fmt = v => (v === null || v === undefined) ? '–' : (typeof v === 'number' ? v.toFixed(1) : v);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let layer;
+function draw() {
+  if (layer) layer.remove();
+  const f = sel.value;
+  const feats = window.SUBSTATIONS.features.filter(x => !f || x.properties.flags.includes(f));
+  layer = L.geoJSON({type: 'FeatureCollection', features: feats}, {
+    pointToLayer: (ft, ll) => {
+      const n = ft.properties.flags.length;
+      return L.circleMarker(ll, {radius: 5, weight: 1, color: '#222', fillOpacity: .85,
+        fillColor: n === 0 ? '#2b8a3e' : n === 1 ? '#e8a400' : '#c92a2a'});
+    },
+    onEachFeature: (ft, l) => {
+      const p = ft.properties;
+      const flags = p.flags.length ? '<ul>' + p.flags.map(k => '<li>' + esc(window.CHECKS[k]) + '</li>').join('') + '</ul>' : '<p>No flags</p>';
+      l.bindPopup(`<b>${esc(p.site_name)}</b> (${esc(p.site_type)}, ${esc(p.voltage_raw)} kV)<br>${esc(p.operator)}<br>
+        Firm capacity: ${fmt(p.firm_capacity_mw)} MW<br>Max demand: ${fmt(p.max_demand_mw)} MW<br>
+        Accepted demand: ${fmt(p.accepted_demand_mw)} MW<br>Published headroom: ${fmt(p.demand_headroom_mw)} MW<br>
+        Rating: ${esc(p.rag ?? '–')} · Upstream: ${esc(p.upstream_constraint ? 'constraint recorded' : 'none recorded')}<br>
+        Source updated: ${esc((p.source_modified || '').slice(0, 10))}${flags}`);
+    }
+  }).addTo(map);
+  document.getElementById('count').textContent = feats.length + ' substations';
+}
+sel.addEventListener('change', draw);
+draw();
+</script>
+</body>
+</html>
