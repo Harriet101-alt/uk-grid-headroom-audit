@@ -27,4 +27,4 @@ Rows checked: **670**. Rows with at least one flag: **311**.
 | Voltage label could not be read as a number | 0 | 0 |
 | Source dataset not updated in the last 12 months, or no update date published | 0 | 0 |
 
-Flags are indicators for review, not corrections. See the README for what each check means and why a flag does not necessarily mean the source is wrong.
+Flags mark values to review, not corrections. See the README for what each check means.

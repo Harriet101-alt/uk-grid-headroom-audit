@@ -1,63 +1,74 @@
-"""Data-quality checks. Each check flags rows; nothing is silently corrected."""
+"""Data-quality checks. Each check flags rows for review; nothing is corrected."""
 from datetime import datetime, timezone
 
 import pandas as pd
 
-GB_BOUNDS = (49.8, 61.0, -8.7, 2.0)  # lat_min, lat_max, lon_min, lon_max
-IDENTITY_TOLERANCE_MW = 1.0
-RAG_HEADROOM_MW = 20.0
+TOLERANCE_MW = 1.0       # allowed rounding difference
+RED_HEADROOM_MW = 20.0   # headroom that looks inconsistent with a Red rating
 STALE_DAYS = 365
+GB = {"lat": (49.8, 61.0), "lon": (-8.7, 2.0)}
 
+
+def _expected(d):
+    """Headroom implied by firm capacity - maximum demand - accepted demand."""
+    return d.firm_capacity_mw - d.max_demand_mw - d.accepted_demand_mw.fillna(0)
+
+
+def _zeroed(d):
+    return (d.demand_headroom_mw == 0) & (_expected(d) > TOLERANCE_MW) & d.upstream_constraint.notna()
+
+
+def _floored(d):
+    return (d.demand_headroom_mw == 0) & (_expected(d) < -TOLERANCE_MW)
+
+
+def _stale(d, today):
+    modified = pd.to_datetime(d.source_modified, utc=True, errors="coerce")
+    return modified.isna() | ((today - modified).dt.days > STALE_DAYS)
+
+
+# name -> (description, function(df, today) returning a boolean Series)
 CHECKS = {
-    "missing_headroom": "No numeric demand headroom value",
-    "missing_location": "No coordinates, or coordinates outside Great Britain",
-    "headroom_zeroed_upstream": "Published headroom is 0 although local capacity remains, with an upstream constraint recorded",
-    "headroom_floored": "Published headroom is 0 although demand plus accepted connections already exceed firm capacity",
-    "headroom_identity": "Headroom differs from firm capacity - max demand - accepted demand by more than 1 MW (other cases)",
-    "negative_headroom": "Published headroom is below zero",
-    "rag_red_with_headroom": "Rated Red but shows more than 20 MW of headroom",
-    "rag_green_without_headroom": "Rated Green but shows zero or negative headroom",
-    "upstream_constraint": "Local rating may hide a constraint further up the network",
-    "voltage_unparsed": "Voltage label could not be read as a number",
-    "stale_source": "Source dataset not updated in the last 12 months, or no update date published",
+    "missing_headroom": ("No numeric demand headroom value",
+                         lambda d, t: d.demand_headroom_mw.isna()),
+    "missing_location": ("No coordinates, or coordinates outside Great Britain",
+                         lambda d, t: ~(d.lat.between(*GB["lat"]) & d.lon.between(*GB["lon"]))),
+    "headroom_zeroed_upstream": ("Published headroom is 0 although local capacity remains, with an upstream constraint recorded",
+                                 lambda d, t: _zeroed(d)),
+    "headroom_floored": ("Published headroom is 0 although demand plus accepted connections already exceed firm capacity",
+                         lambda d, t: _floored(d)),
+    "headroom_identity": ("Headroom differs from firm capacity - max demand - accepted demand by more than 1 MW (other cases)",
+                          lambda d, t: ((d.demand_headroom_mw - _expected(d)).abs() > TOLERANCE_MW) & ~_zeroed(d) & ~_floored(d)),
+    "negative_headroom": ("Published headroom is below zero",
+                          lambda d, t: d.demand_headroom_mw < 0),
+    "rag_red_with_headroom": ("Rated Red but shows more than 20 MW of headroom",
+                              lambda d, t: (d.rag == "Red") & (d.demand_headroom_mw > RED_HEADROOM_MW)),
+    "rag_green_without_headroom": ("Rated Green but shows zero or negative headroom",
+                                   lambda d, t: (d.rag == "Green") & (d.demand_headroom_mw <= 0)),
+    "upstream_constraint": ("Local rating may hide a constraint further up the network",
+                            lambda d, t: d.upstream_constraint.notna()),
+    "voltage_unparsed": ("Voltage label could not be read as a number",
+                         lambda d, t: d.voltage_kv.isna() & d.voltage_raw.notna()),
+    "stale_source": ("Source dataset not updated in the last 12 months, or no update date published",
+                     _stale),
 }
+
+DESCRIPTIONS = {name: desc for name, (desc, _) in CHECKS.items()}
 
 
 def run_checks(df, today=None):
-    """Return a copy of df with one boolean column per check plus a flag count."""
+    """Return a copy of df with a boolean `flag_<check>` column per check and a `flag_count`."""
     today = today or datetime.now(timezone.utc)
     out = df.copy()
-    hr, firm = out["demand_headroom_mw"], out["firm_capacity_mw"]
-    md, acc = out["max_demand_mw"], out["accepted_demand_mw"]
-    lat, lon = out["lat"], out["lon"]
-
-    out["missing_headroom"] = hr.isna()
-    inside = lat.between(GB_BOUNDS[0], GB_BOUNDS[1]) & lon.between(GB_BOUNDS[2], GB_BOUNDS[3])
-    out["missing_location"] = ~inside.fillna(False).astype(bool)
-    expected = firm - md - acc.fillna(0)
-    mismatch = ((hr - expected).abs() > IDENTITY_TOLERANCE_MW).fillna(False)
-    zeroed = (hr == 0) & (expected > IDENTITY_TOLERANCE_MW) & out["upstream_constraint"].notna()
-    out["headroom_zeroed_upstream"] = zeroed.fillna(False)
-    out["headroom_floored"] = ((hr == 0) & (expected < -IDENTITY_TOLERANCE_MW)).fillna(False)
-    out["headroom_identity"] = mismatch & ~out["headroom_zeroed_upstream"] & ~out["headroom_floored"]
-    out["negative_headroom"] = (hr < 0).fillna(False)
-    out["rag_red_with_headroom"] = ((out["rag"] == "Red") & (hr > RAG_HEADROOM_MW)).fillna(False)
-    out["rag_green_without_headroom"] = ((out["rag"] == "Green") & (hr <= 0)).fillna(False)
-    out["upstream_constraint"] = out["upstream_constraint"].notna()
-    out["voltage_unparsed"] = out["voltage_kv"].isna() & out["voltage_raw"].notna()
-    modified = pd.to_datetime(out["source_modified"], utc=True, errors="coerce")
-    out["stale_source"] = modified.isna() | ((today - modified).dt.days > STALE_DAYS)
-
-    flags = list(CHECKS)
-    out[flags] = out[flags].astype(bool)
-    out["flag_count"] = out[flags].sum(axis=1)
+    for name, (_, test) in CHECKS.items():
+        out[f"flag_{name}"] = test(df, today).fillna(False).astype(bool)
+    out["flag_count"] = out[[f"flag_{n}" for n in CHECKS]].sum(axis=1)
     return out
 
 
 def summarise(checked):
-    """Counts per operator and check, for the report."""
-    flags = list(CHECKS)
-    table = checked.groupby("operator")[flags].sum().T
+    """Return a table of flag counts by check (rows) and operator (columns)."""
+    table = checked.groupby("operator")[[f"flag_{n}" for n in CHECKS]].sum().T
+    table.index = [DESCRIPTIONS[i.removeprefix("flag_")] for i in table.index]
     table["Total"] = table.sum(axis=1)
-    table.insert(0, "Check", [CHECKS[f] for f in table.index])
     return table
