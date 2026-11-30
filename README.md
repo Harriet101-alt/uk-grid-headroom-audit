@@ -24,7 +24,8 @@ visible and testable instead of hiding them.
 3. **Check** every row (`src/gridaudit/checks.py`). Checks **flag** values for review; they
    never silently correct them.
 4. **Publish** a CSV and GeoJSON (`data/processed/`), a markdown report and a static map
-   (`docs/`).
+   (`docs/`). The map also shows 13,500 power lines and cables at 132–400 kV in England and
+   Wales from OpenStreetMap (`python -m gridaudit.lines`), as context only.
 
 ## Findings so far
 

@@ -145,3 +145,12 @@ def test_spen_connectors_use_area_specific_coordinates():
     row = to_rows(spen["distribution-capacity-heatmaps-spd"], raw, {"url": "u"}, "now")[0]
     assert row["rag"] == "Amber" and row["voltage_kv"] == 33
     assert row["lat"] == 55.9 and row["firm_capacity_mw"] == 30
+
+
+def test_lines_outside_england_and_wales_are_dropped():
+    from gridaudit.lines import in_england_wales, to_geojson
+    assert in_england_wales(-1.5, 52.5) and in_england_wales(-3.2, 51.5)   # Midlands, Cardiff
+    assert not in_england_wales(2.0, 50.5) and not in_england_wales(-6.2, 53.3)  # France, Dublin
+    france = {"tags": {"power": "line", "voltage": "400000"},
+              "geometry": [{"lat": 50.5, "lon": 2.0}, {"lat": 50.6, "lon": 2.1}]}
+    assert to_geojson([france])["features"] == []

@@ -1,9 +1,12 @@
 """Power lines and cables at 132 kV and above in England and Wales, from OpenStreetMap (ODbL).
 
+Usage: python -m gridaudit.lines   (downloads lines only; finished tiles are cached)
+
 Used as map context only; the checks do not depend on it.
 """
 import json
 import time
+from pathlib import Path
 
 import requests
 
@@ -22,12 +25,24 @@ def max_kv(voltage):
     return max(volts) // 1000 if volts else None
 
 
+# Rough boxes (south, west, north, east) outside England and Wales that the tiles overlap.
+EXCLUDE = [(48.0, 1.5, 51.1, 3.0),     # northern France
+           (51.4, -8.0, 55.4, -5.45),  # Ireland
+           (54.03, -4.85, 54.42, -4.3),  # Isle of Man
+           (54.98, -6.0, 56.0, -3.05)]  # south-west Scotland
+
+
+def in_england_wales(lon, lat):
+    """True unless the point falls in one of the EXCLUDE boxes."""
+    return not any(s <= lat <= n and w <= lon <= e for s, w, n, e in EXCLUDE)
+
+
 def to_geojson(elements, precision=4):
     """Convert Overpass ways to GeoJSON lines, rounding coordinates to keep the file small."""
     features = []
     for way in elements:
         coords = [[round(p["lon"], precision), round(p["lat"], precision)] for p in way.get("geometry", [])]
-        if len(coords) < 2:
+        if len(coords) < 2 or not any(in_england_wales(*c) for c in coords):
             continue
         tags = way.get("tags", {})
         features.append({"type": "Feature",
@@ -85,3 +100,15 @@ def fetch_lines(cache, log=print):
             ways[way["id"]] = way
         log(f"  Power lines: tile {i}/{len(TILES)}, {len(ways)} ways so far" + (" (tile failed)" if got is None else ""))
     return to_geojson(ways.values()), failed
+
+
+def main():
+    """Download lines only and write docs/lines.js (leaves substation outputs untouched)."""
+    root = Path(__file__).resolve().parents[2]
+    lines, failed = fetch_lines(root / "data/raw/osm_lines")
+    (root / "docs/lines.js").write_text(f"window.LINES = {json.dumps(lines)};\n", encoding="utf-8")
+    print(f"  Power lines: {len(lines['features'])} ways; failed tiles: {failed or 'none'}")
+
+
+if __name__ == "__main__":
+    main()
