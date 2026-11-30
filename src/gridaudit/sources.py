@@ -38,8 +38,20 @@ def _enwl(level):
         "key_env": "ENWL_API_KEY", "headroom_net_of_accepted": None,  # method not published in the data
         "fields": {"site_name": f"{level}_number", "site_type": "class", "voltage_raw": "voltage_kv",
                    "firm_capacity_mw": None, "max_demand_mw": None, "accepted_demand_mw": None,
-                   "demand_headroom_mw": "demand_headroom_firm_mw", "rag": "thematic_demand_headroom_firm",
+                   "demand_headroom_mw": "demand_headroom_firm_mw", "rag": None,  # bands, not RAG
                    "upstream_constraint": None, "lat": "geo_point_2d.lat", "lon": "geo_point_2d.lon"},
+    }
+
+
+def _spen(area, lat, lon):
+    """Connector for an SP Energy Networks heat map: "spm" (Manweb) or "spd" (Distribution)."""
+    fields = {k: (v.lower() if v else v) for k, v in LTDS_FIELDS.items()}
+    return {
+        "operator": "SP Energy Networks",
+        "portal": "ods", "host": "spenergynetworks.opendatasoft.com",
+        "dataset": f"distribution-capacity-heatmaps-{area}",
+        "key_env": "SPEN_API_KEY", "headroom_net_of_accepted": None,  # not yet verified
+        "fields": {**fields, "voltage_raw": "voltage", "lat": lat, "lon": lon},
     }
 
 
@@ -86,11 +98,9 @@ CONNECTORS = [
     },
     _enwl("pry"),
     _enwl("bsp"),
+    _spen("spm", "lat", "lon"),
+    _spen("spd", "latitude", "longitude"),
 ]
-
-NOT_IMPLEMENTED = {
-    "SP Energy Networks": "not yet implemented (records need a free API key)",
-}
 
 
 def _get(record, path):
@@ -173,4 +183,4 @@ def fetch_all():
         rows += got
         counts[op] = counts.get(op, 0) + len(got)
         status[op] = f"ok ({counts[op]} rows)"
-    return rows, {**status, **NOT_IMPLEMENTED}
+    return rows, status

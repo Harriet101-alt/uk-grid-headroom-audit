@@ -135,3 +135,13 @@ def test_enwl_connectors_need_key_and_map_fields():
             "thematic_demand_headroom_firm": "Green", "geo_point_2d": {"lat": 53.5, "lon": -2.3}}]
     row = to_rows(enwl[0], raw, {"url": "u"}, "now")[0]
     assert row["site_name"] == "P1" and row["demand_headroom_mw"] == 4.2 and row["lat"] == 53.5
+
+
+def test_spen_connectors_use_area_specific_coordinates():
+    spen = {c["dataset"]: c for c in CONNECTORS if c["operator"] == "SP Energy Networks"}
+    assert set(spen) == {"distribution-capacity-heatmaps-spm", "distribution-capacity-heatmaps-spd"}
+    raw = [{"name": "M", "type": "Primary", "voltage": "33/11", "demandfirmcapacity": 30, "demandmaximum": 20,
+            "demandavailablecapacity": 9, "demandconstraint": "Amber", "latitude": 55.9, "longitude": -3.2}]
+    row = to_rows(spen["distribution-capacity-heatmaps-spd"], raw, {"url": "u"}, "now")[0]
+    assert row["rag"] == "Amber" and row["voltage_kv"] == 33
+    assert row["lat"] == 55.9 and row["firm_capacity_mw"] == 30
