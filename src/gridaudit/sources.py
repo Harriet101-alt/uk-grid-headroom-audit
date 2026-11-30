@@ -150,6 +150,8 @@ def _download(connector, api_key):
     if connector["portal"] == "ods":
         base = f"https://{host}/api/explore/v2.1/catalog/datasets/{dataset}"
         meta = get(base).json().get("metas", {}).get("default", {})
+        if not meta:  # Opendatasoft hides restricted datasets instead of returning an error
+            raise ValueError("dataset not visible; check the API key")
         return get(f"{base}/exports/json").json(), {
             "license": meta.get("license"), "modified": meta.get("modified"),
             "url": f"https://{host}/explore/dataset/{dataset}/"}
