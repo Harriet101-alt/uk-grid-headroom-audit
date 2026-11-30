@@ -1,14 +1,16 @@
 """Pipeline entry point: fetch, check, and write the CSV, GeoJSON, report and map data.
 
-Usage: python -m gridaudit.run
+Usage: python -m gridaudit.run [--lines]   (--lines also downloads power lines from OpenStreetMap)
 """
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
 
 from .checks import CHECKS, DESCRIPTIONS, run_checks, summarise
 from .schema import COLUMNS
+from .lines import fetch_lines
 from .sources import fetch_all
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +61,11 @@ def main():
     (ROOT / "docs/checks.js").write_text(f"window.CHECKS = {json.dumps(DESCRIPTIONS)};\n", encoding="utf-8")
     (ROOT / "docs/report.md").write_text(report(checked, status), encoding="utf-8")
     print(summarise(checked).to_string())
+
+    if "--lines" in sys.argv:
+        lines, failed = fetch_lines(ROOT / "data/raw/osm_lines")
+        (ROOT / "docs/lines.js").write_text(f"window.LINES = {json.dumps(lines)};\n", encoding="utf-8")
+        print(f"  Power lines: {len(lines['features'])} ways; failed tiles: {failed or 'none'}")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import re
 COLUMNS = [
     "operator", "site_name", "site_type", "voltage_raw", "voltage_kv", "lat", "lon",
     "firm_capacity_mw", "max_demand_mw", "accepted_demand_mw", "demand_headroom_mw",
-    "rag", "upstream_constraint", "headroom_net_of_accepted", "source_url", "licence", "source_modified", "retrieved_at",
+    "headroom_unit", "rag", "upstream_constraint", "headroom_net_of_accepted", "source_url", "licence", "source_modified", "retrieved_at",
 ]
 
 _RAG = {"g": "Green", "green": "Green", "a": "Amber", "amber": "Amber", "r": "Red", "red": "Red"}
@@ -30,7 +30,12 @@ def parse_rag(label):
     return _RAG.get(str(label).strip().lower()) if label is not None else None
 
 
-def parse_constraint(label):
-    """Return the upstream-constraint label, or None when it says there is none."""
+def parse_constraint(label, keyword=None):
+    """Return the upstream-constraint label, or None when it says there is none.
+
+    If `keyword` is given, only labels containing it (e.g. "Upstream") count.
+    """
     text = str(label or "").strip()
-    return None if text.lower() in ("", "no", "none", "nan") else text
+    if text.lower() in ("", "no", "none", "nan"):
+        return None
+    return text if keyword is None or keyword.lower() in text.lower() else None

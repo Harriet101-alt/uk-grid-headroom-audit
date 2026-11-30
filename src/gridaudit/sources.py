@@ -7,9 +7,11 @@ a `key_env` run only when that API key is set.
 `headroom_net_of_accepted` records each operator's method: whether published headroom
 already deducts demand connections that have been accepted but not yet built.
 """
+import io
 import os
 from datetime import datetime, timezone
 
+import pandas as pd
 import requests
 
 from .schema import COLUMNS, parse_constraint, parse_rag, parse_voltage, to_float
@@ -50,6 +52,19 @@ CONNECTORS = [
         "fields": LTDS_FIELDS,
     },
     {
+        "operator": "SSEN",
+        "portal": "ckan", "host": "data-api.ssen.co.uk", "dataset": "generation-availability-and-network-capacity",
+        "resource_match": "Headroom Dashboard Data",  # newest monthly CSV is listed first
+        "headroom_net_of_accepted": None, "unit": "MVA",
+        "upstream_keyword": "Upstream",
+        "fields": {"site_name": "Substation", "site_type": "Substation Type", "voltage_raw": "Voltage (kV)",
+                   "firm_capacity_mw": None, "max_demand_mw": "Maximum Observed Gross Demand (MVA)",
+                   "accepted_demand_mw": "Contracted Demand Excl BESS (MVA)",
+                   "demand_headroom_mw": "Estimated Demand Headroom (MVA)",
+                   "rag": "Substation Demand RAG Status", "upstream_constraint": "Demand Constraint",
+                   "lat": "Location Latitude", "lon": "Location Longitude"},
+    },
+    {
         "operator": "UK Power Networks",
         "portal": "ods", "host": "ukpowernetworks.opendatasoft.com", "dataset": "ukpn-capacity-heatmap",
         "key_env": "UKPN_API_KEY", "headroom_net_of_accepted": None,  # not yet verified
@@ -60,7 +75,6 @@ CONNECTORS = [
 NOT_IMPLEMENTED = {
     "Electricity North West": "not yet implemented (records need a free API key)",
     "SP Energy Networks": "not yet implemented (records need a free API key)",
-    "SSEN": "not yet implemented (data API did not respond reliably)",
 }
 
 
@@ -84,7 +98,8 @@ def to_rows(connector, records, meta, retrieved_at):
             "lat": to_float(_get(r, f["lat"])),
             "lon": to_float(_get(r, f["lon"])),
             "rag": parse_rag(_get(r, f["rag"])),
-            "upstream_constraint": parse_constraint(_get(r, f["upstream_constraint"])),
+            "upstream_constraint": parse_constraint(_get(r, f["upstream_constraint"]), connector.get("upstream_keyword")),
+            "headroom_unit": connector.get("unit", "MW"),
             "headroom_net_of_accepted": connector.get("headroom_net_of_accepted"),
             "source_url": meta["url"],
             "licence": meta.get("license"),
@@ -108,7 +123,13 @@ def _download(connector, api_key):
             "license": meta.get("license"), "modified": meta.get("modified"),
             "url": f"https://{host}/explore/dataset/{dataset}/"}
     pkg = get(f"https://{host}/api/3/action/package_show", id=dataset).json()["result"]
-    records = [r for url in connector["urls"] for r in get(url).json()]
+    if "resource_match" in connector:
+        url = next(r["url"] for r in pkg["resources"]
+                   if connector["resource_match"] in r["name"] and r.get("format") == "CSV")
+        table = pd.read_csv(io.StringIO(get(url).content.decode("utf-8-sig")), low_memory=False)
+        records = table.astype(object).where(table.notna(), None).to_dict("records")
+    else:
+        records = [r for url in connector["urls"] for r in get(url).json()]
     return records, {"license": pkg.get("license_title"), "modified": pkg.get("metadata_modified"),
                      "url": f"https://{host}/dataset/{dataset}"}
 

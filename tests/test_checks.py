@@ -90,3 +90,38 @@ def test_nged_ltds_mapping():
 
 def test_mixed_date_formats_parse():
     assert not check(source_modified="2026-07-27T18:34:29.977908").flag_stale_source
+
+
+def test_lines_to_geojson():
+    from gridaudit.lines import max_kv, to_geojson
+    ways = [{"tags": {"power": "line", "voltage": "400000;132000"},
+             "geometry": [{"lat": 52.123456, "lon": -1.654321}, {"lat": 52.2, "lon": -1.7}]},
+            {"tags": {"power": "cable", "voltage": "132000"}, "geometry": [{"lat": 51, "lon": 0}]}]
+    gj = to_geojson(ways)
+    assert len(gj["features"]) == 1 and gj["features"][0]["properties"]["kv"] == 400
+    assert gj["features"][0]["geometry"]["coordinates"][0] == [-1.6543, 52.1235]
+    assert max_kv(None) is None and max_kv("132000") == 132
+
+
+def test_failed_tile_is_split_then_cached(tmp_path, monkeypatch):
+    import gridaudit.lines as lines
+    calls = []
+    def fake(tile):
+        calls.append(tile)
+        return None if len(calls) == 1 else [{"id": len(calls), "tags": {}, "geometry": []}]
+    monkeypatch.setattr(lines, "_query", fake)
+    ways = lines._tile_ways((50, 0, 52, 2), tmp_path)
+    assert len(calls) == 5 and len(ways) == 4
+    assert lines._tile_ways((50, 0, 52, 2), tmp_path) == ways and len(calls) == 5  # served from cache
+
+
+def test_ssen_mapping_keeps_only_upstream_constraints():
+    ssen = next(c for c in CONNECTORS if c["operator"] == "SSEN")
+    raw = [{"Substation": "X", "Substation Type": "Primary", "Voltage (kV)": "33 / 11",
+            "Maximum Observed Gross Demand (MVA)": 10, "Contracted Demand Excl BESS (MVA)": 1,
+            "Estimated Demand Headroom (MVA)": 0, "Substation Demand RAG Status": "Red",
+            "Demand Constraint": "Substation Thermal Capacity", "Location Latitude": 51.6, "Location Longitude": -0.7},
+           {"Substation": "Y", "Demand Constraint": "Upstream Thermal Capacity"}]
+    a, b = to_rows(ssen, raw, {"url": "u"}, "now")
+    assert a["upstream_constraint"] is None and b["upstream_constraint"] == "Upstream Thermal Capacity"
+    assert a["headroom_unit"] == "MVA" and a["firm_capacity_mw"] is None and a["voltage_kv"] == 33

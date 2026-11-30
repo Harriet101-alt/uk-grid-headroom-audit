@@ -28,9 +28,10 @@ visible and testable instead of hiding them.
 
 ## Findings so far
 
-1,852 substations from two operators: Northern Powergrid (North East and Yorkshire, July 2026
-release) and NGED, National Grid Electricity Distribution (East and West Midlands, South West
-and South Wales, July 2026 release).
+2,850 substations from three operators: Northern Powergrid (North East and Yorkshire, July
+2026 release), NGED, National Grid Electricity Distribution (East and West Midlands, South
+West and South Wales, July 2026 release) and SSEN (Southern England and the North of
+Scotland, March 2026 release).
 
 - **The same field means different things for different operators.** Northern Powergrid's
   headroom equals firm capacity − maximum demand − accepted connections, so it already
@@ -51,6 +52,10 @@ and South Wales, July 2026 release).
 - **63 substations are rated Red while showing more than 20 MW of headroom** (39 NGED, 24
   Northern Powergrid), suggesting the ratings reflect other constraints.
 
+- **Units and fields differ too.** SSEN publishes headroom in MVA rather than MW, gives
+  transformer ratings only as text (e.g. "2 x 15 / 30MVA") instead of a numeric firm
+  capacity, and publishes no headroom figure for its 99 grid supply points.
+
 These are flags for review, not claims that the source is wrong.
 
 ## Sources
@@ -62,7 +67,7 @@ These are flags for review, not claims that the source is wrong.
 | UK Power Networks | London, South East, East | [LTDS Capacity Heatmap](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-capacity-heatmap/) | Free API key | Implemented; runs when `UKPN_API_KEY` is set |
 | Electricity North West | North West | Primary, BSP and GSP heat maps | Free API key | Planned |
 | SP Energy Networks | Merseyside, Cheshire, North Wales | Distribution capacity heat map | Free API key | Planned |
-| SSEN Distribution | Southern England | Data portal | API unreliable when tested | Planned |
+| SSEN Distribution | Southern England, North of Scotland | [Headroom Dashboard Data](https://data-api.ssen.co.uk/dataset/generation-availability-and-network-capacity) (CC BY 4.0) | Open | Implemented |
 
 Access differs by operator, which is itself a barrier to building a GB-wide view.
 
@@ -105,7 +110,7 @@ Optional: `export UKPN_API_KEY=...` to include UK Power Networks.
 
 ## Roadmap
 
-- Electricity North West, SP Energy Networks and SSEN connectors, for full coverage of England.
+- UK Power Networks (London, South East, East) and Electricity North West connectors, for full coverage of England.
 - Side-by-side documentation of each operator's headroom method.
 - Compare each new release with the previous one and report changes.
 - Join to connection-queue registers.
@@ -118,6 +123,7 @@ checked against the source records.
 ## Licence and attribution
 
 Code: MIT. Data in `data/processed/` and `docs/` is derived from Northern Powergrid open data
-(Northern Powergrid Open Data Licence v1.0) and NGED open data (WPD Open Data Licence);
-contains Northern Powergrid and National Grid Electricity Distribution data. Map tiles ©
+(Northern Powergrid Open Data Licence v1.0), NGED open data (WPD Open Data Licence) and SSEN
+open data (CC BY 4.0); contains Northern Powergrid, National Grid Electricity Distribution
+and SSEN data. Power lines © OpenStreetMap contributors (ODbL). Map tiles ©
 OpenStreetMap contributors.
