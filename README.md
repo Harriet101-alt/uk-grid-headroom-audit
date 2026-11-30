@@ -28,46 +28,40 @@ visible and testable instead of hiding them.
 
 ## Findings so far
 
-2,850 substations from three operators: Northern Powergrid (North East and Yorkshire, July
-2026 release), NGED, National Grid Electricity Distribution (East and West Midlands, South
-West and South Wales, July 2026 release) and SSEN (Southern England and the North of
-Scotland, March 2026 release).
+5,525 substations from all six distribution network operators in Great Britain: Northern
+Powergrid, NGED (National Grid Electricity Distribution), SSEN, UK Power Networks,
+Electricity North West and SP Energy Networks.
 
 - **The same field means different things for different operators.** Northern Powergrid's
-  headroom equals firm capacity − maximum demand − accepted connections, so it already
-  deducts demand that has been accepted but not yet built. NGED's does not deduct accepted
-  connections, and at 60 NGED substations accepted demand already exceeds the published
-  headroom. Comparing the two operators' figures directly would mislead.
-- **NGED's headroom often cannot be reproduced from its own published fields.** At 684 of
-  1,182 NGED substations (58%), the published figure differs by more than 1 MW from firm
-  capacity − maximum demand, with or without accepted connections, so the method behind it
-  is not documented in the data.
-- **Northern Powergrid's headroom combines local and upstream limits, but its colour rating
-  does not.** At 221 substations, published headroom is 0 MW although local capacity remains,
-  because a constraint is recorded further up the network; 107 of these are still rated
-  Green. Of the 118 substations rated Green with zero headroom, 116 have an upstream
-  constraint recorded.
-- **Over-committed sites are published as zero, not negative** (41 substations), hiding the
-  size of the shortfall.
-- **63 substations are rated Red while showing more than 20 MW of headroom** (39 NGED, 24
-  Northern Powergrid), suggesting the ratings reflect other constraints.
-
-- **Units and fields differ too.** SSEN publishes headroom in MVA rather than MW, gives
-  transformer ratings only as text (e.g. "2 x 15 / 30MVA") instead of a numeric firm
-  capacity, and publishes no headroom figure for its 99 grid supply points.
+  headroom deducts demand connections already accepted; NGED's does not, and at 60 NGED
+  substations accepted demand already exceeds published headroom. Comparing operators'
+  figures directly would mislead.
+- **Headroom often cannot be reproduced from the operator's own published fields.** It
+  differs by more than 1 MW from firm capacity − maximum demand (with or without accepted
+  connections) at 684 of 1,182 NGED substations (58%), 458 of 967 UK Power Networks
+  substations and 140 of 1,261 SP Energy Networks substations.
+- **Some operators publish too little to check at all.** Electricity North West publishes
+  headroom without firm capacity or demand; SSEN gives transformer ratings only as text,
+  publishes headroom in MVA rather than MW, and gives no headroom for its 99 grid supply points.
+- **Ratings and headroom disagree.** At 221 Northern Powergrid substations headroom is
+  published as 0 MW because of a constraint further up the network, yet 107 of them are still
+  rated Green; 63 substations are rated Red with more than 20 MW of headroom.
+- **Over-committed or negative values are handled inconsistently.** 41 substations are
+  published as 0 MW although demand already exceeds capacity, while 49 others (UK Power
+  Networks and SP Energy Networks) publish negative headroom.
 
 These are flags for review, not claims that the source is wrong.
 
 ## Sources
 
-| Operator | Region | Dataset | Access | Status |
-|---|---|---|---|---|
-| Northern Powergrid | North East, Yorkshire | [Heat Map Data - Table](https://northernpowergrid.opendatasoft.com/explore/dataset/heatmapdatatable/) | Open | Implemented |
-| NGED (National Grid Electricity Distribution) | East and West Midlands, South West, South Wales | [LTDS Capacity Heatmap](https://connecteddata.nationalgrid.co.uk/dataset/ltds-capacity-heatmap) | Open | Implemented |
-| UK Power Networks | London, South East, East | [LTDS Capacity Heatmap](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-capacity-heatmap/) | Free API key | Implemented; runs when `UKPN_API_KEY` is set |
-| Electricity North West | North West | Primary, BSP and GSP heat maps | Free API key | Planned |
-| SP Energy Networks | Merseyside, Cheshire, North Wales | Distribution capacity heat map | Free API key | Planned |
-| SSEN Distribution | Southern England, North of Scotland | [Headroom Dashboard Data](https://data-api.ssen.co.uk/dataset/generation-availability-and-network-capacity) (CC BY 4.0) | Open | Implemented |
+| Operator | Region | Dataset | Access |
+|---|---|---|---|
+| Northern Powergrid | North East, Yorkshire | [Heat Map Data - Table](https://northernpowergrid.opendatasoft.com/explore/dataset/heatmapdatatable/) | Open |
+| NGED | East and West Midlands, South West, South Wales | [LTDS Capacity Heatmap](https://connecteddata.nationalgrid.co.uk/dataset/ltds-capacity-heatmap) | Open |
+| SSEN | Southern England, North of Scotland | [Headroom Dashboard Data](https://data-api.ssen.co.uk/dataset/generation-availability-and-network-capacity) | Open |
+| UK Power Networks | London, South East, East | [LTDS Capacity Heatmap](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-capacity-heatmap/) | Free API key (`UKPN_API_KEY`) |
+| Electricity North West | North West | [Primary](https://electricitynorthwest.opendatasoft.com/explore/dataset/enwl-pry-heatmap/) and [BSP](https://electricitynorthwest.opendatasoft.com/explore/dataset/enwl-bsp-heatmap/) heat maps | Free API key (`ENWL_API_KEY`) |
+| SP Energy Networks | Merseyside, Cheshire, North Wales; southern Scotland | [SPM](https://spenergynetworks.opendatasoft.com/explore/dataset/distribution-capacity-heatmaps-spm/) and [SPD](https://spenergynetworks.opendatasoft.com/explore/dataset/distribution-capacity-heatmaps-spd/) heat maps | Free API key (`SPEN_API_KEY`) |
 
 Access differs by operator, which is itself a barrier to building a GB-wide view.
 
@@ -80,7 +74,9 @@ python -m venv .venv
 .venv/bin/pytest -q                        # unit tests for every check
 ```
 
-Optional: `export UKPN_API_KEY=...` to include UK Power Networks.
+Three operators need a free account and API key. Set them in your shell before running
+(`export UKPN_API_KEY=...`, `ENWL_API_KEY`, `SPEN_API_KEY`); without them those sources are
+skipped and reported. Add `--lines` to also download power lines from OpenStreetMap.
 
 ## Checks
 
@@ -110,7 +106,6 @@ Optional: `export UKPN_API_KEY=...` to include UK Power Networks.
 
 ## Roadmap
 
-- UK Power Networks (London, South East, East) and Electricity North West connectors, for full coverage of England.
 - Side-by-side documentation of each operator's headroom method.
 - Compare each new release with the previous one and report changes.
 - Join to connection-queue registers.
@@ -122,8 +117,8 @@ checked against the source records.
 
 ## Licence and attribution
 
-Code: MIT. Data in `data/processed/` and `docs/` is derived from Northern Powergrid open data
-(Northern Powergrid Open Data Licence v1.0), NGED open data (WPD Open Data Licence) and SSEN
-open data (CC BY 4.0); contains Northern Powergrid, National Grid Electricity Distribution
-and SSEN data. Power lines © OpenStreetMap contributors (ODbL). Map tiles ©
-OpenStreetMap contributors.
+Code: MIT. Data in `data/processed/` and `docs/` is derived from the operators' open data:
+Northern Powergrid (Northern Powergrid Open Data Licence v1.0); National Grid Electricity
+Distribution (WPD Open Data Licence); SSEN, UK Power Networks, Electricity North West and SP
+Energy Networks (CC BY 4.0). Contains data from each of these operators. Map tiles and power
+lines © OpenStreetMap contributors (ODbL).

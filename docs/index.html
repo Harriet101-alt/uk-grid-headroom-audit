@@ -22,11 +22,11 @@
 <body>
 <header>
   <h1>UK Grid Headroom Audit</h1>
-  <p>Published demand-headroom data for distribution substations, with automated data-quality flags. Flags mark values to review, not errors. <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit">Method and code</a> · <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit/blob/main/docs/report.md">Report</a></p>
+  <p>Published demand-headroom data for 5,500 distribution substations across Great Britain, with automated data-quality flags. Flags mark values to review, not errors. <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit">Method and code</a> · <a href="https://github.com/Harriet101-alt/uk-grid-headroom-audit/blob/main/docs/report.md">Report</a></p>
   <div class="bar">
     <label>Show <select id="filter"><option value="">All substations</option></select></label>
     <span id="count"></span>
-    <span class="legend"><span style="background:#2b8a3e"></span>No flags<span style="background:#e8a400"></span>1 flag<span style="background:#c92a2a"></span>2+ flags · <b style="color:#1c3faa">━</b> 275–400 kV <b style="color:#6b8bd6">━</b> 132 kV (dashed: cable)</span>
+    <span class="legend"><span style="background:#2b8a3e"></span>No flags<span style="background:#e8a400"></span>1 flag<span style="background:#c92a2a"></span>2+ flags<span id="lines-key" hidden> · <b style="color:#1c3faa">━</b> 275–400 kV <b style="color:#6b8bd6">━</b> 132 kV (dashed: cable)</span></span>
   </div>
 </header>
 <div id="map"></div>
@@ -41,6 +41,7 @@ if (window.LINES) {
   const style = f => ({color: f.properties.kv >= 275 ? '#1c3faa' : '#6b8bd6', weight: f.properties.kv >= 275 ? 2 : 1.2,
                        opacity: .8, dashArray: f.properties.kind === 'cable' ? '4 4' : null});
   L.geoJSON(window.LINES, {style, interactive: false}).addTo(map);
+  document.getElementById('lines-key').hidden = false;
 }
 const sel = document.getElementById('filter');
 for (const [k, v] of Object.entries(window.CHECKS)) {
