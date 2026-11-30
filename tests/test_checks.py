@@ -42,9 +42,43 @@ def test_each_check_fires(changes, flag):
     assert check(**changes)[f"flag_{flag}"]
 
 
+NETWORK_CHECKS = {"overstated_by_upstream", "green_without_effective_headroom", "parent_not_found"}
+
+
 def test_every_check_is_tested():
     tested = {f for _, f in test_each_check_fires.pytestmark[0].args[1]}
-    assert tested == set(CHECKS)
+    assert tested | NETWORK_CHECKS == set(CHECKS)
+
+
+def network(gsp_headroom=-3.0, bsp_name="B1"):
+    """A primary (30 MW, Green) under BSP B1 (12 MW) under GSP G1."""
+    rows = [CLEAN | {"site_name": "P1", "parent_bsp": bsp_name, "parent_gsp": "G1"},
+            CLEAN | {"site_name": "B1", "demand_headroom_mw": 12.0, "max_demand_mw": 78.0, "parent_gsp": "G1"},
+            CLEAN | {"site_name": "G1", "demand_headroom_mw": gsp_headroom, "max_demand_mw": 93.0, "rag": "Red"}]
+    df = pd.DataFrame([{c: None for c in COLUMNS} | r for r in rows], columns=COLUMNS)
+    return run_checks(df, today=TODAY).set_index("site_name")
+
+
+def test_effective_headroom_takes_lowest_level():
+    p = network().loc["P1"]
+    assert p.effective_headroom_mw == -3.0 and p.limiting_level == "GSP"
+    assert p.flag_overstated_by_upstream and p.flag_green_without_effective_headroom
+
+
+def test_bsp_can_be_limiting():
+    p = network(gsp_headroom=50.0).loc["P1"]
+    assert p.effective_headroom_mw == 12.0 and p.limiting_level == "BSP"
+    assert p.flag_overstated_by_upstream and not p.flag_green_without_effective_headroom
+
+
+def test_local_limit_and_no_self_reference():
+    g = network().loc["G1"]
+    assert g.limiting_level == "local" and not g.flag_overstated_by_upstream and g.parents_missing == 0
+
+
+def test_missing_parent_is_flagged_not_guessed():
+    p = network(bsp_name="Unknown BSP").loc["P1"]
+    assert p.flag_parent_not_found and p.limiting_level == "GSP"
 
 
 def test_zeroed_upstream_is_not_counted_as_identity_mismatch():
@@ -154,3 +188,11 @@ def test_lines_outside_england_and_wales_are_dropped():
     france = {"tags": {"power": "line", "voltage": "400000"},
               "geometry": [{"lat": 50.5, "lon": 2.0}, {"lat": 50.6, "lon": 2.1}]}
     assert to_geojson([france])["features"] == []
+
+
+def test_listed_parent_without_headroom_is_not_missing_and_transmission_is_ignored():
+    df = pd.DataFrame([{c: None for c in COLUMNS} | r for r in [
+        CLEAN | {"site_name": "P1", "parent_bsp": "B1", "parent_gsp": "NGET"},
+        CLEAN | {"site_name": "B1", "demand_headroom_mw": None}]], columns=COLUMNS)
+    p = run_checks(df, today=TODAY).set_index("site_name").loc["P1"]
+    assert p.parents_missing == 0 and p.limiting_level == "local"

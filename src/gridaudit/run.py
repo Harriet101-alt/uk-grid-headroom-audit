@@ -14,6 +14,7 @@ from .lines import main as lines_main
 from .sources import fetch_all
 
 ROOT = Path(__file__).resolve().parents[2]
+EXTRA = ("effective_headroom_mw", "limiting_level")
 
 
 def to_geojson(checked):
@@ -21,7 +22,7 @@ def to_geojson(checked):
     features = []
     for r in checked[~checked.flag_missing_location].to_dict("records"):
         props = {k: (None if v != v else v) for k, v in r.items()
-                 if k in COLUMNS and k not in ("lat", "lon")}
+                 if (k in COLUMNS or k in EXTRA) and k not in ("lat", "lon")}
         props["flags"] = [n for n in CHECKS if r[f"flag_{n}"]]
         features.append({"type": "Feature", "properties": props,
                          "geometry": {"type": "Point", "coordinates": [r["lon"], r["lat"]]}})

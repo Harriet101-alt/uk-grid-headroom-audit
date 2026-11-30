@@ -74,6 +74,7 @@ function draw() {
       l.bindPopup(`<b>${esc(p.site_name)}</b> (${esc(p.site_type)}, ${esc(p.voltage_raw)} kV)<br>${esc(p.operator)}<br>
         Firm capacity: ${fmt(p.firm_capacity_mw)} ${u}<br>Max demand: ${fmt(p.max_demand_mw)} ${u}<br>
         Accepted demand: ${fmt(p.accepted_demand_mw)} ${u}<br>Published headroom: ${fmt(p.demand_headroom_mw)} ${u}<br>
+        <b>Effective headroom: ${fmt(p.effective_headroom_mw)} ${u}</b> (limited at: ${esc(p.limiting_level || '–')})<br>
         Rating: ${esc(p.rag ?? '–')} · Upstream constraint: ${esc(p.upstream_constraint || 'none recorded')}<br>
         Source updated: ${esc((p.source_modified || '').slice(0, 10))}${flags}`);
     }

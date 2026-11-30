@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import pandas as pd
 import requests
 
-from .schema import COLUMNS, parse_constraint, parse_rag, parse_voltage, to_float
+from .schema import COLUMNS, parse_constraint, parse_name, parse_rag, parse_voltage, to_float
 
 TIMEOUT = 120
 HEADERS = {"User-Agent": "uk-grid-headroom-audit/0.1 (open-data research)"}
@@ -25,7 +25,8 @@ LTDS_FIELDS = {"site_name": "name", "site_type": "type", "voltage_raw": "voltage
                "firm_capacity_mw": "demandFirmCapacity", "max_demand_mw": "demandMaximum",
                "accepted_demand_mw": "loadConnectionOffersAcceptedCapacity",
                "demand_headroom_mw": "demandAvailableCapacity", "rag": "demandConstraint",
-               "upstream_constraint": None, "lat": "latitude", "lon": "longitude"}
+               "upstream_constraint": None, "lat": "latitude", "lon": "longitude",
+               "parent_bsp": "BSP", "parent_gsp": "GSP"}
 
 NGED_DATA = "https://connecteddata.nationalgrid.co.uk/dataset/efc70e7d-0d10-442d-b05b-8c715ca63980/resource"
 
@@ -39,7 +40,8 @@ def _enwl(level):
         "fields": {"site_name": f"{level}_number", "site_type": "class", "voltage_raw": "voltage_kv",
                    "firm_capacity_mw": None, "max_demand_mw": None, "accepted_demand_mw": None,
                    "demand_headroom_mw": "demand_headroom_firm_mw", "rag": None,  # bands, not RAG
-                   "upstream_constraint": None, "lat": "geo_point_2d.lat", "lon": "geo_point_2d.lon"},
+                   "upstream_constraint": None, "lat": "geo_point_2d.lat", "lon": "geo_point_2d.lon",
+                   "parent_bsp": "bsp_number", "parent_gsp": "gsp_number"},
     }
 
 
@@ -64,6 +66,7 @@ CONNECTORS = [
                    "firm_capacity_mw": "firm_cap", "max_demand_mw": "maxdemand",
                    "accepted_demand_mw": "demtot", "demand_headroom_mw": "demhr",
                    "rag": "worst_case_constraint_dem_colour", "upstream_constraint": "updemconst",
+                   "parent_bsp": "upstreamname", "parent_gsp": "gsp_name",
                    "lat": "substation_location.lat", "lon": "substation_location.lon"},
     },
     {
@@ -88,7 +91,8 @@ CONNECTORS = [
                    "accepted_demand_mw": "Contracted Demand Excl BESS (MVA)",
                    "demand_headroom_mw": "Estimated Demand Headroom (MVA)",
                    "rag": "Substation Demand RAG Status", "upstream_constraint": "Demand Constraint",
-                   "lat": "Location Latitude", "lon": "Location Longitude"},
+                   "lat": "Location Latitude", "lon": "Location Longitude",
+                   "parent_bsp": "Upstream BSP", "parent_gsp": "Upstream GSP"},
     },
     {
         "operator": "UK Power Networks",
@@ -120,6 +124,8 @@ def to_rows(connector, records, meta, retrieved_at):
             "site_type": _get(r, f["site_type"]),
             "voltage_raw": _get(r, f["voltage_raw"]),
             "voltage_kv": parse_voltage(_get(r, f["voltage_raw"])),
+            "parent_bsp": parse_name(_get(r, f.get("parent_bsp"))),
+            "parent_gsp": parse_name(_get(r, f.get("parent_gsp"))),
             "lat": to_float(_get(r, f["lat"])),
             "lon": to_float(_get(r, f["lon"])),
             "rag": parse_rag(_get(r, f["rag"])),

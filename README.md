@@ -21,9 +21,13 @@ visible and testable instead of hiding them.
 2. **Normalise** fields into one schema (`src/gridaudit/schema.py`): site, type, voltage (raw
    label kept alongside a parsed kV value), coordinates, firm capacity, maximum demand,
    accepted demand connections, published headroom, RAG rating and upstream constraint.
-3. **Check** every row (`src/gridaudit/checks.py`). Checks **flag** values for review; they
+3. **Follow the network up** (`src/gridaudit/network.py`): link each substation to its
+   parent bulk supply point (BSP) and grid supply point (GSP) by name, and take the lowest
+   headroom on that path as its **effective headroom**, recording where the limit sits.
+   Parents that are not in the published data are flagged, not guessed.
+4. **Check** every row (`src/gridaudit/checks.py`). Checks **flag** values for review; they
    never silently correct them.
-4. **Publish** a CSV and GeoJSON (`data/processed/`), a markdown report and a static map
+5. **Publish** a CSV and GeoJSON (`data/processed/`), a markdown report and a static map
    (`docs/`). The map also shows 13,500 power lines and cables at 132–400 kV in England and
    Wales from OpenStreetMap (`python -m gridaudit.lines`), as context only.
 
@@ -50,6 +54,12 @@ Electricity North West and SP Energy Networks.
 - **Over-committed or negative values are handled inconsistently.** 41 substations are
   published as 0 MW although demand already exceeds capacity, while 49 others (UK Power
   Networks and SP Energy Networks) publish negative headroom.
+
+- **Only some operators build upstream limits into published headroom.** Following each
+  substation up to its BSP and GSP changes nothing for Northern Powergrid or SSEN, whose
+  figures already reflect upstream limits. For NGED, 95 primaries show more than 1 MW more
+  headroom than their BSP can supply, 13 of them rated Green; and NGED publishes no GSP data,
+  so the top of its network cannot be checked.
 
 These are flags for review, not claims that the source is wrong.
 
@@ -92,6 +102,9 @@ skipped and reported. Add `--lines` to also download power lines from OpenStreet
 | `negative_headroom` | Published headroom below zero |
 | `rag_red_with_headroom` | Rated Red with more than 20 MW of headroom |
 | `rag_green_without_headroom` | Rated Green with zero or negative headroom |
+| `overstated_by_upstream` | Published headroom is more than 1 MW above the effective headroom at the BSP or GSP |
+| `green_without_effective_headroom` | Rated Green although its BSP or GSP has no headroom |
+| `parent_not_found` | A named parent BSP or GSP is not in the operator's published data |
 | `upstream_constraint` | A constraint is recorded further up the network |
 | `voltage_unparsed` | Voltage label cannot be read as a number |
 | `stale_source` | Source not updated in 12 months, or no update date published |

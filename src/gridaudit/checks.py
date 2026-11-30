@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from .network import add_effective_headroom
+
 TOLERANCE_MW = 1.0       # allowed rounding difference
 RED_HEADROOM_MW = 20.0   # headroom that looks inconsistent with a Red rating
 STALE_DAYS = 365
@@ -49,6 +51,12 @@ CHECKS = {
                                   lambda d, t: (d.headroom_net_of_accepted == False) & (d.accepted_demand_mw > d.demand_headroom_mw)),
     "rag_green_without_headroom": ("Rated Green but shows zero or negative headroom",
                                    lambda d, t: (d.rag == "Green") & (d.demand_headroom_mw <= 0)),
+    "overstated_by_upstream": ("Published headroom is more than 1 MW above the effective headroom at its BSP or GSP",
+                               lambda d, t: d.effective_headroom_mw < d.demand_headroom_mw - TOLERANCE_MW),
+    "green_without_effective_headroom": ("Rated Green but its BSP or GSP has zero or negative headroom",
+                                         lambda d, t: (d.rag == "Green") & (d.effective_headroom_mw <= 0) & (d.limiting_level != "local")),
+    "parent_not_found": ("A named parent BSP or GSP is not in the operator's published data",
+                         lambda d, t: d.parents_missing > 0),
     "upstream_constraint": ("Local rating may hide a constraint further up the network",
                             lambda d, t: d.upstream_constraint.notna()),
     "voltage_unparsed": ("Voltage label could not be read as a number",
@@ -61,11 +69,11 @@ DESCRIPTIONS = {name: desc for name, (desc, _) in CHECKS.items()}
 
 
 def run_checks(df, today=None):
-    """Return a copy of df with a boolean `flag_<check>` column per check and a `flag_count`."""
+    """Return df with effective headroom, a boolean `flag_<check>` column per check and a `flag_count`."""
     today = today or datetime.now(timezone.utc)
     numeric = ["lat", "lon", "voltage_kv", "firm_capacity_mw", "max_demand_mw",
                "accepted_demand_mw", "demand_headroom_mw"]
-    df = df.astype({c: float for c in numeric})
+    df = add_effective_headroom(df.astype({c: float for c in numeric}))
     out = df.copy()
     for name, (_, test) in CHECKS.items():
         out[f"flag_{name}"] = test(df, today).fillna(False).astype(bool)
