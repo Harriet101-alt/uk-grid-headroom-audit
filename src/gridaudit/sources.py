@@ -29,6 +29,20 @@ LTDS_FIELDS = {"site_name": "name", "site_type": "type", "voltage_raw": "voltage
 
 NGED_DATA = "https://connecteddata.nationalgrid.co.uk/dataset/efc70e7d-0d10-442d-b05b-8c715ca63980/resource"
 
+
+def _enwl(level):
+    """Connector for one of Electricity North West's heat maps ("pry" primary or "bsp")."""
+    return {
+        "operator": "Electricity North West",
+        "portal": "ods", "host": "electricitynorthwest.opendatasoft.com", "dataset": f"enwl-{level}-heatmap",
+        "key_env": "ENWL_API_KEY", "headroom_net_of_accepted": None,  # method not published in the data
+        "fields": {"site_name": f"{level}_number", "site_type": "class", "voltage_raw": "voltage_kv",
+                   "firm_capacity_mw": None, "max_demand_mw": None, "accepted_demand_mw": None,
+                   "demand_headroom_mw": "demand_headroom_firm_mw", "rag": "thematic_demand_headroom_firm",
+                   "upstream_constraint": None, "lat": "geo_point_2d.lat", "lon": "geo_point_2d.lon"},
+    }
+
+
 CONNECTORS = [
     {
         "operator": "Northern Powergrid",
@@ -70,10 +84,11 @@ CONNECTORS = [
         "key_env": "UKPN_API_KEY", "headroom_net_of_accepted": None,  # not yet verified
         "fields": {k: (v.lower() if v else v) for k, v in LTDS_FIELDS.items()},
     },
+    _enwl("pry"),
+    _enwl("bsp"),
 ]
 
 NOT_IMPLEMENTED = {
-    "Electricity North West": "not yet implemented (records need a free API key)",
     "SP Energy Networks": "not yet implemented (records need a free API key)",
 }
 
@@ -143,17 +158,19 @@ def fetch(connector, api_key=None):
 
 def fetch_all():
     """Run every available connector. Return (rows, status) without failing on one source."""
-    rows, status = [], {}
+    rows, counts, status = [], {}, {}
     for c in CONNECTORS:
-        key_env = c.get("key_env")
+        op, key_env = c["operator"], c.get("key_env")
         key = os.environ.get(key_env) if key_env else None
         if key_env and not key:
-            status[c["operator"]] = f"skipped (set {key_env}; free registration)"
+            status[op] = f"skipped (set {key_env}; free registration)"
             continue
         try:
             got = fetch(c, key)
-            rows += got
-            status[c["operator"]] = f"ok ({len(got)} rows)"
         except (requests.RequestException, ValueError, KeyError) as exc:
-            status[c["operator"]] = f"failed: {exc}"
+            status[op] = f"failed ({c['dataset']}): {exc}"
+            continue
+        rows += got
+        counts[op] = counts.get(op, 0) + len(got)
+        status[op] = f"ok ({counts[op]} rows)"
     return rows, {**status, **NOT_IMPLEMENTED}

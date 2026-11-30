@@ -125,3 +125,13 @@ def test_ssen_mapping_keeps_only_upstream_constraints():
     a, b = to_rows(ssen, raw, {"url": "u"}, "now")
     assert a["upstream_constraint"] is None and b["upstream_constraint"] == "Upstream Thermal Capacity"
     assert a["headroom_unit"] == "MVA" and a["firm_capacity_mw"] is None and a["voltage_kv"] == 33
+
+
+def test_enwl_connectors_need_key_and_map_fields():
+    enwl = [c for c in CONNECTORS if c["operator"] == "Electricity North West"]
+    assert [c["dataset"] for c in enwl] == ["enwl-pry-heatmap", "enwl-bsp-heatmap"]
+    assert all(c["key_env"] == "ENWL_API_KEY" for c in enwl)
+    raw = [{"pry_number": "P1", "class": "Primary", "voltage_kv": 33, "demand_headroom_firm_mw": 4.2,
+            "thematic_demand_headroom_firm": "Green", "geo_point_2d": {"lat": 53.5, "lon": -2.3}}]
+    row = to_rows(enwl[0], raw, {"url": "u"}, "now")[0]
+    assert row["site_name"] == "P1" and row["demand_headroom_mw"] == 4.2 and row["lat"] == 53.5
